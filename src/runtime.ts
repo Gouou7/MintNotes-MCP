@@ -4,6 +4,14 @@ import { ApplicationError, type ApplicationAccess } from '../vendor/application-
 import type { Credentials } from './config.js';
 import { digest, withLock } from './lock.js';
 
+const writeToolNames = new Set([
+  'mint_notes_create',
+  'mint_notes_update',
+  'mint_notes_append',
+  'mint_notes_trash',
+  'mint_notes_recover'
+]);
+
 export class NotesRuntime {
   private client?: ApplicationClient;
   private lifetime = new AbortController();
@@ -18,14 +26,25 @@ export class NotesRuntime {
   }
 
   execute(tool: string, args: Record<string, unknown>, requestSignal?: AbortSignal) {
+    if (this.credentials.access === 'read' && writeToolNames.has(tool)) {
+      return Promise.reject(new ApplicationError('LOCAL_READ_ONLY', 'Local configuration restricts this connection to read-only'));
+    }
     const signal = requestSignal ? AbortSignal.any([this.lifetime.signal, requestSignal]) : this.lifetime.signal;
     const task = withLock(this.root, this.lock, signal, async () => {
       if (this.reload) {
         const current = await this.reload();
-        if (current.baseUrl !== this.credentials.baseUrl || current.applicationKey !== this.credentials.applicationKey)
-          throw new ApplicationError('PROFILE_CHANGED', 'Restart with the current credentials');
+        if (current.baseUrl !== this.credentials.baseUrl
+          || current.applicationKey !== this.credentials.applicationKey
+          || current.access !== this.credentials.access) {
+          throw new ApplicationError('CONFIG_CHANGED', 'Restart with the current configuration');
+        }
       }
-      this.client ??= await ApplicationClient.open({ ...this.credentials, stateDir: this.root, offlineReads: this.offlineReads });
+      this.client ??= await ApplicationClient.open({
+        baseUrl: this.credentials.baseUrl,
+        applicationKey: this.credentials.applicationKey,
+        stateDir: this.root,
+        offlineReads: this.offlineReads
+      });
       return this.client.execute(tool, args, signal);
     });
     this.inFlight.add(task);
@@ -34,7 +53,8 @@ export class NotesRuntime {
 
   async access(): Promise<ApplicationAccess> {
     const result = await this.execute('mint_notes_status', {}) as { connection: { access: ApplicationAccess } };
-    return result.connection.access;
+    if (this.credentials.access === 'read' || result.connection.access === 'read') return 'read';
+    return 'read-write';
   }
 
   async close() {
