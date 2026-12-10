@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { ApplicationError } from '../vendor/application-client/src/protocol.js';
+import { ApplicationError, isVersionMismatchError } from '../vendor/application-client/src/protocol.js';
 import { configDirectory, loadCredentials, parseAccess, promptConfigure, saveConfig, stateDirectory } from './config.js';
-import { loginAndCreateKey, promptLogin } from './login.js';
 import { NotesRuntime } from './runtime.js';
 import { createServer, errorCode } from './tools.js';
+import { APP_VERSION } from './version.js';
 
 const usage = [
-  'mintnotes-mcp login [--url <url>] [--username <name>] [--access read|read-write] [--name <connection-name>]',
   'mintnotes-mcp configure [--url <url>] [--access read|read-write]',
-  'mintnotes-mcp serve [--offline-reads]'
+  'mintnotes-mcp serve [--offline-reads]',
+  'mintnotes-mcp --version'
 ].join('\n');
 
 async function main() {
@@ -18,24 +18,23 @@ async function main() {
     allowPositionals: true,
     options: {
       url: { type: 'string' },
-      username: { type: 'string' },
       access: { type: 'string' },
-      name: { type: 'string' },
       'offline-reads': { type: 'boolean' },
+      version: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' }
     }
   });
   if (values.help) { console.log(usage); return; }
+  if (values.version) { console.log(APP_VERSION); return; }
   const [command] = positionals;
-  if (positionals.length !== 1 || !['login', 'configure', 'serve'].includes(command)) {
+  if (positionals.length !== 1 || !['configure', 'serve'].includes(command)) {
     process.stderr.write(usage + '\n');
     process.exitCode = 2;
     return;
   }
-  const hasSetupFlag = Boolean(values.url || values.username || values.access || values.name);
+  const hasSetupFlag = Boolean(values.url || values.access);
   if ((command === 'serve' && hasSetupFlag)
-    || (command !== 'serve' && values['offline-reads'])
-    || (command === 'configure' && Boolean(values.username || values.name))) {
+    || (command !== 'serve' && values['offline-reads'])) {
     process.stderr.write(usage + '\n');
     process.exitCode = 2;
     return;
@@ -43,34 +42,6 @@ async function main() {
 
   const stateRoot = stateDirectory();
   const cfgDir = configDirectory();
-
-  if (command === 'login') {
-    const requestedAccess = values.access !== undefined ? parseAccess(values.access) : undefined;
-    const input = await promptLogin({
-      url: values.url,
-      username: values.username,
-      access: requestedAccess,
-      name: values.name
-    });
-    const issued = await loginAndCreateKey(input);
-    const runtime = new NotesRuntime(stateRoot, {
-      baseUrl: issued.url,
-      applicationKey: issued.applicationKey,
-      access: issued.access
-    }, false);
-    try {
-      const effectiveAccess = await runtime.access();
-      await saveConfig(stateRoot, cfgDir, {
-        url: issued.url,
-        access: effectiveAccess,
-        offlineReads: false
-      }, issued.applicationKey, new AbortController().signal);
-      process.stderr.write(`Logged in and saved config to ${cfgDir} (${effectiveAccess}).\n`);
-    } finally {
-      await runtime.close();
-    }
-    return;
-  }
 
   if (command === 'configure') {
     const requestedAccess = values.access !== undefined ? parseAccess(values.access) : undefined;
@@ -100,9 +71,21 @@ async function main() {
   const usesEnv = process.env.MINTNOTES_URL !== undefined || process.env.MINTNOTES_APPLICATION_KEY !== undefined;
   const runtime = new NotesRuntime(stateRoot, credentials, offlineReads, usesEnv ? undefined : resolve);
   const transport = new StdioServerTransport();
-  const handle = serveStdio(async () => createServer(runtime, await runtime.access()), {
+  const handle = serveStdio(async () => {
+    try {
+      return createServer(runtime, await runtime.access());
+    } catch (error) {
+      if (isVersionMismatchError(error)) {
+        const code = errorCode(error);
+        process.stderr.write(code + ': ' + errorMessage(code, error) + '\n');
+        process.exitCode = 1;
+        queueMicrotask(() => { void handle.close().catch(() => {}); });
+      }
+      throw error;
+    }
+  }, {
     transport,
-    onerror: error => process.stderr.write(errorCode(error) + '\n')
+    onerror: error => { if (!isVersionMismatchError(error)) process.stderr.write(errorCode(error) + '\n'); }
   });
   const sdkClose = transport.onclose;
   transport.onclose = () => {
@@ -114,9 +97,18 @@ async function main() {
   process.once('SIGTERM', stop);
 }
 
+function errorMessage(code: string, error: unknown): string {
+  if (code === 'CLIENT_UPGRADE_REQUIRED' || code === 'PROTOCOL_UPGRADE_REQUIRED') {
+    return 'Upgrade mintnotes-mcp to connect to this Mint Notes server.';
+  }
+  if (code === 'SERVER_UPGRADE_REQUIRED') {
+    return 'Upgrade the Mint Notes server to connect with this mintnotes-mcp version.';
+  }
+  return error instanceof ApplicationError ? error.message : 'Check the command, credentials and configuration.';
+}
+
 main().catch(error => {
   const code = errorCode(error);
-  const message = error instanceof ApplicationError ? error.message : 'Check the command, credentials and configuration.';
-  process.stderr.write(code + ': ' + message + '\n');
+  process.stderr.write(code + ': ' + errorMessage(code, error) + '\n');
   process.exitCode = 1;
 });

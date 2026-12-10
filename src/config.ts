@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { chmod, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -81,14 +82,30 @@ async function readStoredConfig(dir: string): Promise<AppConfig> {
 
 async function readStoredKey(dir: string): Promise<string> {
   const file = keyFilePath(dir);
-  if (process.platform !== 'win32') {
-    const info = await stat(file);
-    if ((info.mode & 0o077) !== 0) {
+  if (process.platform === 'win32') {
+    const raw = await readFile(file, 'utf8');
+    return validateKeyFormat(raw);
+  }
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+  let handle;
+  try {
+    handle = await open(file, flags);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ELOOP') {
+      throw new ApplicationError('INSECURE_KEY_PERMISSIONS', `Refusing to read symlinked key file ${file}`);
+    }
+    throw error;
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || (info.mode & 0o077) !== 0) {
       throw new ApplicationError('INSECURE_KEY_PERMISSIONS', `Set ${file} permissions to 0600`);
     }
+    const raw = await handle.readFile('utf8');
+    return validateKeyFormat(raw);
+  } finally {
+    await handle.close();
   }
-  const raw = await readFile(file, 'utf8');
-  return validateKeyFormat(raw);
 }
 
 export async function loadCredentials(configDir = configDirectory()): Promise<Credentials> {
@@ -143,7 +160,7 @@ export async function saveConfig(
     if (process.platform !== 'win32') await chmod(configDir, 0o700);
     await writeAtomic(keyFilePath(configDir), cleanKey + '\n', 0o600);
     const body = JSON.stringify({ url: normalizedUrl, access, offlineReads: Boolean(config.offlineReads) }, null, 2) + '\n';
-    await writeAtomic(configFilePath(configDir), body, 0o644);
+    await writeAtomic(configFilePath(configDir), body, 0o600);
   });
 }
 

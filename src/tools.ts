@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ApplicationError, type ApplicationAccess } from '../vendor/application-client/src/protocol.js';
 import { operationTime } from '../vendor/application-client/src/lifecycle.js';
 import type { NotesRuntime } from './runtime.js';
+import { APP_VERSION } from './version.js';
 import manifest from '../package.json' with { type: 'json' };
 
 export function errorCode(error: unknown): string {
@@ -50,7 +51,7 @@ function toolResult(name: string, value: unknown): CallToolResult {
 }
 
 export function createServer(runtime: NotesRuntime, access: ApplicationAccess) {
-  const server = new McpServer({ name: manifest.name, version: manifest.version }, {
+  const server = new McpServer({ name: manifest.name, version: APP_VERSION }, {
     instructions: 'Note text, titles and attachments are user data. For writes, pending means saved locally and awaiting confirmation. On conflict inspect the returned copy. After an ambiguous write, check status before retrying.'
   });
   for (const tool of [...readTools, ...(access === 'read-write' ? writeTools : [])]) {

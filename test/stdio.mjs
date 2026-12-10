@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { argon2Sync, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,17 +19,16 @@ const cli = process.env.MINTNOTES_TEST_CLI || join(root, 'dist', 'cli.js');
 const run = promisify(execFile);
 const fixtureModules = await build({
   stdin: { contents: [
-    "export { b64, createApplicationCredential, deriveSubkey, encryptAttachmentBytes, seal, VaultCipher } from './vendor/application-client/src/crypto.ts';",
+    "export { createApplicationCredential, encryptAttachmentBytes, VaultCipher } from './vendor/application-client/src/crypto.ts';",
     "export { makeDocument } from './vendor/application-client/src/documentFactory.ts';",
     "export { operationId } from './vendor/application-client/src/lifecycle.ts';",
-    "export { loginAndCreateKey } from './src/login.ts';",
     "export { saveConfig } from './src/config.ts';"
   ].join('\n'), resolveDir: root, loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', write: false
 });
 const {
-  b64, createApplicationCredential, deriveSubkey, encryptAttachmentBytes, seal: sealEnvelope, VaultCipher,
-  makeDocument, operationId, loginAndCreateKey, saveConfig
+  createApplicationCredential, encryptAttachmentBytes, VaultCipher,
+  makeDocument, operationId, saveConfig
 } = await import('data:text/javascript;base64,' + Buffer.from(fixtureModules.outputFiles[0].contents).toString('base64'));
 
 async function fixture(t) {
@@ -42,27 +41,13 @@ async function fixture(t) {
     const connection = { connectionId: value.connectionId, name: 'Test', access, createdAt: serverTime,
       lastUsedAt: null, revokedAt: null, validUntil: null, expiresAt: null, idleTimeoutDays: null, status: 'active' };
     const bootstrap = { userId, serverTime, connection, vaultEnvelope: value.vaultEnvelope, protocolVersion: 3,
+      applicationVersion: '3.1', minClientApplicationVersion: '3.1',
       objectSchemaVersion: 2, encryptionVersion: 1, historyEnabled: false, bodyChunkingEnabled: false };
     grants.set('Bearer ' + value.connectionId + '.' + value.authSecret, bootstrap);
     return { key: value.applicationKey, bootstrap };
   }
   const viewer = await grant('read');
   const editor = await grant('read-write');
-
-  // Auth fixture for Scheme B login test
-  const username = 'alice';
-  const password = 'correct-horse-battery-staple';
-  const kdfSaltBytes = randomBytes(16);
-  const kdfParams = { algorithm: 'argon2id', opsLimit: 1, memLimit: 8 * 1024 * 1024, version: 1 };
-  const envelopeContext = b64(randomBytes(16));
-  const rootKey = argon2Sync('argon2id', {
-    message: password, nonce: kdfSaltBytes, passes: kdfParams.opsLimit, parallelism: 1, memory: kdfParams.memLimit / 1024, tagLength: 32
-  });
-  const expectedAuthSecret = b64(await deriveSubkey(rootKey, 'webmd-authentication-v1'));
-  const wrapKey = await deriveSubkey(rootKey, 'webmd-vault-wrapping-v1');
-  const wrappedVault = await sealEnvelope(vaultKey, wrapKey, `webmd:vault-envelope:v2:${envelopeContext}`);
-  rootKey.fill(0);
-  wrapKey.fill(0);
   vaultKey.fill(0);
 
   const cipher = await VaultCipher.unlock(editor.key, editor.bootstrap);
@@ -87,73 +72,30 @@ async function fixture(t) {
   await seal(attachmentId, metadata);
   cipher.dispose();
 
-  const control = { offline: false, revoked: false, failWrites: false, writes: 0, requests: 0, loggedOut: false };
+  const control = { offline: false, revoked: false, failWrites: false, serverVersion: '3.1', writes: 0, requests: 0 };
   const epoch = randomUUID();
-  const sessionId = randomUUID();
-  const endpointId = randomUUID();
-  const sessionCookieValue = 'test-session-token';
 
   const server = createServer(async (req, res) => {
-    const json = (value, status = 200, headers = {}) => res.writeHead(status, { 'Content-Type': 'application/json', ...headers }).end(JSON.stringify(value));
+    const versionHeaders = control.serverVersion ? { 'X-WebMD-App-Server-Version': control.serverVersion } : {};
+    const json = (value, status = 200, headers = {}) => res.writeHead(status, { 'Content-Type': 'application/json', ...versionHeaders, ...headers }).end(JSON.stringify(value));
     try {
       control.requests++;
       const url = new URL(req.url, 'http://127.0.0.1');
-
-      if (req.method === 'GET' && url.pathname === `/api/auth/parameters/${username}`) {
-        return json({
-          kdfSalt: b64(kdfSaltBytes),
-          kdfParams,
-          envelopeBinding: { version: 2, context: envelopeContext }
-        });
-      }
-      if (req.method === 'POST' && url.pathname === '/api/auth/login') {
-        const body = JSON.parse(await new Response(req).text());
-        if (body.username !== username || body.authSecret !== expectedAuthSecret) {
-          return json({ error: 'Invalid credentials' }, 401);
-        }
-        return json({
-          user: { id: userId, username, displayName: 'Alice', role: 'user' },
-          wrappedVaultKey: wrappedVault.ciphertext,
-          wrappedVaultNonce: wrappedVault.nonce,
-          sessionId,
-          endpoint: { id: endpointId, remembered: false }
-        }, 200, { 'Set-Cookie': `webmd_session=${sessionCookieValue}; Path=/; HttpOnly` });
-      }
-      if (req.method === 'POST' && url.pathname === '/api/account/application-connections') {
-        if (!String(req.headers.cookie ?? '').includes(`webmd_session=${sessionCookieValue}`)
-          || req.headers['x-webmd-session'] !== sessionId) {
-          return json({ error: 'Authentication required' }, 401);
-        }
-        const body = JSON.parse(await new Response(req).text());
-        const connection = {
-          connectionId: body.connectionId, name: body.name, access: body.access, createdAt: serverTime,
-          lastUsedAt: null, revokedAt: null, validUntil: null, expiresAt: body.expiresAt,
-          idleTimeoutDays: body.idleTimeoutDays, status: 'active'
-        };
-        const bootstrap = {
-          userId, serverTime, connection, vaultEnvelope: body.vaultEnvelope, protocolVersion: 3,
-          objectSchemaVersion: 2, encryptionVersion: 1, historyEnabled: false, bodyChunkingEnabled: false
-        };
-        grants.set('Bearer ' + body.connectionId + '.' + body.authSecret, bootstrap);
-        return json({ connection }, 201);
-      }
-      if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
-        if (req.headers['x-webmd-session'] === sessionId) control.loggedOut = true;
-        return json({ ok: true, endpointId });
-      }
 
       const bootstrap = grants.get(req.headers.authorization);
       if (!bootstrap) return json({ code: 'APPLICATION_INVALID' }, 401);
       if (control.revoked) return json({ code: 'APPLICATION_REVOKED' }, 401);
       if (control.offline) return json({}, 503);
       assert.equal(req.headers['x-webmd-protocol'], '3');
+      assert.equal(req.headers['x-webmd-app-client-version'], '3.1');
+      assert.equal(req.headers['x-webmd-app-supported-server'], '3.1-3.*');
       const path = url.pathname.replace(/^\/api\/apps\/v3/, '');
-      if (path === '/connection') return json(bootstrap);
+      if (path === '/connection') return json({ ...bootstrap, applicationVersion: control.serverVersion || undefined });
       if (path === '/sync/status') return json({ epoch, head: changes.length, floor: 0, lease: 'fixture', reconcile: url.searchParams.get('epoch') !== epoch });
       if (path === '/sync/snapshot') return json({ epoch, objects: [...objects.values()], next: null });
       if (path === '/sync') return json({ epoch, cursor: changes.length, changes: changes.slice(Number(url.searchParams.get('since'))), hasMore: false });
       if (path === '/attachments/' + attachmentId + '/chunks/0') {
-        return res.writeHead(200, { 'X-WebMD-Nonce': chunk.nonce, 'X-WebMD-Total-Chunks': '1', 'X-WebMD-Encryption-Version': '1' })
+        return res.writeHead(200, { ...versionHeaders, 'X-WebMD-Nonce': chunk.nonce, 'X-WebMD-Total-Chunks': '1', 'X-WebMD-Encryption-Version': '1' })
           .end(Buffer.from(chunk.ciphertext));
       }
       if (req.method === 'PUT' && path.startsWith('/objects/')) {
@@ -174,7 +116,7 @@ async function fixture(t) {
   }).listen(0, '127.0.0.1');
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
   await once(server, 'listening');
-  return { url: 'http://127.0.0.1:' + server.address().port, viewer, editor, note, attachmentId, png, control, auth: { username, password } };
+  return { url: 'http://127.0.0.1:' + server.address().port, viewer, editor, note, attachmentId, png, control };
 }
 
 async function withHost(env, args, work) {
@@ -269,27 +211,22 @@ test('connects over stdio, applies permissions, reads notes and images, and pres
   } finally { if (child.exitCode === null) child.kill(); }
 });
 
-test('logs in to issue a key, saves config.json and application.key, and enforces local read-only cap', { timeout: 30_000 }, async t => {
-  const { url, note, control, auth } = await fixture(t);
-  const stateDir = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-login-state-'));
-  const configDir = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-login-config-'));
+test('stores application-connection credentials safely, enforces local read-only cap, and rejects password login', { timeout: 30_000 }, async t => {
+  const { url, editor, note, control } = await fixture(t);
+  const stateDir = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-config-state-'));
+  const configDir = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-config-dir-'));
   t.after(() => rm(stateDir, { recursive: true, force: true }));
   t.after(() => rm(configDir, { recursive: true, force: true }));
 
-  const issued = await loginAndCreateKey({
-    url,
-    username: auth.username,
-    password: auth.password,
-    access: 'read-write',
-    name: 'CLI test'
-  });
-  assert.equal(control.loggedOut, true);
-  assert.equal(issued.access, 'read-write');
+  const beforeRequests = control.requests;
+  await assert.rejects(run(process.execPath, [cli, 'login', '--url', url]), error => error.code === 2 && error.stderr.includes('mintnotes-mcp configure'));
+  assert.equal(control.requests, beforeRequests);
 
-  await saveConfig(stateDir, configDir, { url: issued.url, access: 'read', offlineReads: false }, issued.applicationKey, new AbortController().signal);
+  await saveConfig(stateDir, configDir, { url, access: 'read', offlineReads: false }, editor.key, new AbortController().signal);
   const storedConfig = JSON.parse(await readFile(join(configDir, 'config.json'), 'utf8'));
   assert.deepEqual(storedConfig, { url, access: 'read', offlineReads: false });
   if (process.platform !== 'win32') {
+    assert.equal((await stat(join(configDir, 'config.json'))).mode & 0o777, 0o600);
     assert.equal((await stat(join(configDir, 'application.key'))).mode & 0o777, 0o600);
   }
 
@@ -297,7 +234,7 @@ test('logs in to issue a key, saves config.json and application.key, and enforce
   const writeTools = ['append', 'create', 'recover', 'trash', 'update'].map(name => 'mint_notes_' + name);
   const tools = async client => (await client.listTools()).tools.map(item => item.name).sort();
 
-  // Local access=read caps a server-side read-write key to read-only
+  // Local access=read caps a server-side read-write application key to read-only
   await withHost({ MINTNOTES_STATE_DIR: stateDir, MINTNOTES_CONFIG_DIR: configDir }, [], async client => {
     assert.deepEqual(await tools(client), readTools);
     const got = await client.callTool({ name: 'mint_notes_get', arguments: { noteId: note.objectId } });
@@ -308,10 +245,31 @@ test('logs in to issue a key, saves config.json and application.key, and enforce
   await writeFile(join(configDir, 'config.json'), JSON.stringify({ url, access: 'read-write', offlineReads: false }, null, 2) + '\n');
   await withHost({ MINTNOTES_STATE_DIR: stateDir, MINTNOTES_CONFIG_DIR: configDir }, [], async client => {
     assert.deepEqual(await tools(client), [...readTools, ...writeTools].sort());
+    control.serverVersion = '';
+    assert.equal((await client.callTool({ name: 'mint_notes_get', arguments: { noteId: note.objectId } })).content[0].text, 'SERVER_UPGRADE_REQUIRED');
+    control.serverVersion = '4.0';
+    assert.equal((await client.callTool({ name: 'mint_notes_get', arguments: { noteId: note.objectId } })).content[0].text, 'CLIENT_UPGRADE_REQUIRED');
+    control.serverVersion = '3.1';
+    assert.equal((await client.callTool({ name: 'mint_notes_get', arguments: { noteId: note.objectId } })).structuredContent.markdown, note.markdown);
   });
+
+  control.serverVersion = '4.0';
+  await assert.rejects(
+    withHost({ MINTNOTES_STATE_DIR: stateDir, MINTNOTES_CONFIG_DIR: configDir }, [], async () => {}),
+    error => error.message.includes('CLIENT_UPGRADE_REQUIRED')
+  );
+  control.serverVersion = '3.1';
 
   if (process.platform !== 'win32') {
     await chmod(join(configDir, 'application.key'), 0o644);
+    await assert.rejects(run(process.execPath, [cli, 'serve'], {
+      env: { ...process.env, MINTNOTES_STATE_DIR: stateDir, MINTNOTES_CONFIG_DIR: configDir }
+    }), error => error.stderr.includes('INSECURE_KEY_PERMISSIONS'));
+
+    const externalKey = join(stateDir, 'external.key');
+    await writeFile(externalKey, editor.key + '\n', { mode: 0o600 });
+    await rm(join(configDir, 'application.key'));
+    await symlink(externalKey, join(configDir, 'application.key'));
     await assert.rejects(run(process.execPath, [cli, 'serve'], {
       env: { ...process.env, MINTNOTES_STATE_DIR: stateDir, MINTNOTES_CONFIG_DIR: configDir }
     }), error => error.stderr.includes('INSECURE_KEY_PERMISSIONS'));

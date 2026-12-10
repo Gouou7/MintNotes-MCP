@@ -35,7 +35,8 @@ export class NotesRuntime {
         const current = await this.reload();
         if (current.baseUrl !== this.credentials.baseUrl
           || current.applicationKey !== this.credentials.applicationKey
-          || current.access !== this.credentials.access) {
+          || current.access !== this.credentials.access
+          || Boolean(current.offlineReads) !== Boolean(this.credentials.offlineReads)) {
           throw new ApplicationError('CONFIG_CHANGED', 'Restart with the current configuration');
         }
       }

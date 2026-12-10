@@ -17,8 +17,8 @@
   },
   "packageManager": "pnpm@11.9.0",
   "scripts": {
-    "build": "tsc --noEmit && esbuild src/cli.ts --bundle --platform=node --target=node24 --format=esm --packages=external --outfile=dist/cli.js",
-    "test": "node --test --test-concurrency=1 test/stdio.mjs",
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "test": "node --test --test-concurrency=1 test/version.mjs test/stdio.mjs",
     "refresh:client": "node scripts/refresh-client.mjs"
   },
   "dependencies": {
