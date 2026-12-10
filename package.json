@@ -1,11 +1,11 @@
 {
-  "name": "mint-notes-mcp",
+  "name": "mintnotes-mcp",
   "version": "0.1.0",
   "description": "Local stdio MCP server for Mint Notes",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "mint-notes-mcp": "dist/cli.js"
+    "mintnotes-mcp": "dist/cli.js"
   },
   "files": [
     "dist",

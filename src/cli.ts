@@ -6,7 +6,7 @@ import { loadCredentials, promptCredentials, saveProfile, stateDirectory } from 
 import { NotesRuntime } from './runtime.js';
 import { createServer, errorCode } from './tools.js';
 
-const usage = 'mint-notes-mcp configure --profile <name>\nmint-notes-mcp serve [--profile <name>] [--offline-reads]';
+const usage = 'mintnotes-mcp configure --profile <name>\nmintnotes-mcp serve [--profile <name>] [--offline-reads]';
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     profile: { type: 'string' }, 'offline-reads': { type: 'boolean' }, help: { type: 'boolean', short: 'h' }

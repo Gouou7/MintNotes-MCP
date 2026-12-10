@@ -18,7 +18,7 @@ export function stateDirectory(): string {
   }
   if (process.platform === 'win32') return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'MintNotes-MCP');
   if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'MintNotes-MCP');
-  return join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'mint-notes-mcp');
+  return join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'mintnotes-mcp');
 }
 
 function profileFile(root: string, profile: string) {

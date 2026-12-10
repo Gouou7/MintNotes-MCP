@@ -123,7 +123,7 @@ async function withHost(env, args, work) {
 
 test('connects over stdio, applies permissions, reads notes and images, and preserves write receipts', { timeout: 30_000 }, async t => {
   const { url, viewer, editor, note, attachmentId, png, control } = await fixture(t);
-  const stateDir = await mkdtemp(join(tmpdir(), 'mint-notes-mcp-'));
+  const stateDir = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-'));
   t.after(() => rm(stateDir, { recursive: true, force: true }));
   const env = { MINTNOTES_URL: url, MINTNOTES_APPLICATION_KEY: viewer.key, MINTNOTES_STATE_DIR: stateDir };
   const args = { noteId: note.objectId };
@@ -202,7 +202,7 @@ test('connects over stdio, applies permissions, reads notes and images, and pres
 test('loads a saved Windows credential with its own server origin', { skip: process.platform !== 'win32', timeout: 15_000 }, async t => {
   const { url, viewer } = await fixture(t);
   const { AsyncEntry } = await import('@napi-rs/keyring');
-  const stateDir = await mkdtemp(join(tmpdir(), 'mint-notes-mcp-keyring-'));
+  const stateDir = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-keyring-'));
   t.after(() => rm(stateDir, { recursive: true, force: true }));
   const profile = 'test-' + randomUUID();
   const hash = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');

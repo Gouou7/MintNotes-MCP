@@ -8,8 +8,8 @@ MintNotes-MCP 是 Mint Notes 的本地 stdio MCP 服务。Agent 宿主启动 CLI
 2. 下载 CLI 的 `.tgz` 安装包，或从源码构建。在 Windows PowerShell、macOS 或 Linux 终端运行以下命令安装并录入凭据。将文件名换成实际版本。
 
 ```sh
-npm install -g ./mint-notes-mcp-0.1.0.tgz
-mint-notes-mcp configure --profile personal
+npm install -g ./mintnotes-mcp-0.1.0.tgz
+mintnotes-mcp configure --profile personal
 ```
 
 服务器地址填写纯 HTTPS 源，例如 `https://notes.example.com`。回环 HTTP 仅用于本地开发。密钥录入时隐藏，验证通过后存入 Windows 凭据管理器、macOS 钥匙串或 Linux Secret Service（如 GNOME Keyring 或 KWallet）。
@@ -22,16 +22,16 @@ mint-notes-mcp configure --profile personal
 {
   "mcpServers": {
     "mint-notes": {
-      "command": "mint-notes-mcp",
+      "command": "mintnotes-mcp",
       "args": ["serve", "--profile", "personal"]
     }
   }
 }
 ```
 
-若 Windows 宿主直接启动进程且无法解析 npm 的命令入口，可改用 `node` 作为命令，将 `npm root -g` 所显示目录下的 `mint-notes-mcp/dist/cli.js` 绝对路径放在参数首位。
+若 Windows 宿主直接启动进程且无法解析 npm 的命令入口，可改用 `node` 作为命令，将 `npm root -g` 所显示目录下的 `mintnotes-mcp/dist/cli.js` 绝对路径放在参数首位。
 
-无桌面环境使用 `mint-notes-mcp serve`，并通过宿主的密钥配置成对注入 `MINTNOTES_URL` 和 `MINTNOTES_APPLICATION_KEY`。指定 `--profile` 时始终读取该配置的地址与系统凭据。轮换密钥后重新运行 `configure`，再重启宿主的 MCP 连接；原授权可在 Mint Notes 网页撤销。
+无桌面环境使用 `mintnotes-mcp serve`，并通过宿主的密钥配置成对注入 `MINTNOTES_URL` 和 `MINTNOTES_APPLICATION_KEY`。指定 `--profile` 时始终读取该配置的地址与系统凭据。轮换密钥后重新运行 `configure`，再重启宿主的 MCP 连接；原授权可在 Mint Notes 网页撤销。
 
 如需自定义本机配置与密文缓存目录，给配置命令和宿主设置同一个绝对路径 `MINTNOTES_STATE_DIR`。
 
