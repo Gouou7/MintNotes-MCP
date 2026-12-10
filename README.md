@@ -71,6 +71,14 @@ mintnotes-mcp configure --url https://notes.example.com --access read-write
 - 如需通过环境变量覆盖本地配置，可成对注入 `MINTNOTES_URL` 和 `MINTNOTES_APPLICATION_KEY`（可选 `MINTNOTES_ACCESS`）。轮换密钥后重新运行 `mintnotes-mcp configure` 并重启宿主连接；原授权可在 Mint Notes 网页撤销。
 - 运行 `mintnotes-mcp --version` 可查看当前构建的插件版本号。
 
+### 检查连接
+
+```sh
+mintnotes-mcp test
+```
+
+也可使用 `mintnotes-mcp --test`。命令使用与 `serve` 相同的应用连接配置，在线验证授权与协议兼容性。成功时显示有效权限并以状态码 `0` 退出，检查失败时在标准错误输出错误码并以状态码 `1` 退出。检查使用临时状态，离线缓存不会影响结果。
+
 ### 离线读取与版本校验
 
 工具默认联网验证授权与协议版本。若服务端或 CLI 协议版本不兼容，命令会立即停止连接并返回 `CLIENT_UPGRADE_REQUIRED`（需升级 `mintnotes-mcp`）或 `SERVER_UPGRADE_REQUIRED`（需升级 Mint Notes 服务端），本地未同步写入与密钥均会保留。

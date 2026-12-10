@@ -131,6 +131,43 @@ async function withHost(env, args, work) {
   finally { await client.close(); }
 }
 
+test('checks live connectivity with stored and environment credentials', { timeout: 30_000 }, async t => {
+  const { url, editor, control } = await fixture(t);
+  const directory = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-check-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const configDir = join(directory, 'config');
+  const stateDir = join(directory, 'state');
+  await saveConfig(directory, configDir, { url, access: 'read', offlineReads: true }, editor.key, new AbortController().signal);
+
+  const env = {
+    ...process.env,
+    MINTNOTES_CONFIG_DIR: configDir,
+    MINTNOTES_STATE_DIR: stateDir,
+    MINTNOTES_URL: undefined,
+    MINTNOTES_APPLICATION_KEY: undefined,
+    MINTNOTES_ACCESS: undefined
+  };
+  const check = (arg = 'test', overrides = {}) => run(process.execPath, [cli, arg], { env: { ...env, ...overrides }, timeout: 5000 });
+  const failsWith = code => error => error.code === 1 && error.stdout === '' && error.stderr.startsWith(code + ':');
+
+  assert.equal((await check()).stdout, 'Connected to Mint Notes (read).\n');
+  const fromEnv = await check('--test', { MINTNOTES_URL: url, MINTNOTES_APPLICATION_KEY: editor.key });
+  assert.equal(fromEnv.stdout, 'Connected to Mint Notes (read-write).\n');
+
+  control.offline = true;
+  await assert.rejects(check(), failsWith('NETWORK_UNAVAILABLE'));
+  control.offline = false;
+  control.revoked = true;
+  await assert.rejects(check(), failsWith('APPLICATION_REVOKED'));
+  control.revoked = false;
+  control.serverVersion = '4.0';
+  await assert.rejects(check(), failsWith('CLIENT_UPGRADE_REQUIRED'));
+
+  assert.equal(control.requests, 5);
+  assert.equal(control.writes, 0);
+  await assert.rejects(stat(stateDir), { code: 'ENOENT' });
+});
+
 test('connects over stdio, applies permissions, reads notes and images, and preserves write receipts', { timeout: 30_000 }, async t => {
   const { url, viewer, editor, note, attachmentId, png, control } = await fixture(t);
   const stateDir = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-'));

@@ -1,8 +1,11 @@
 #!/usr/bin/env node
+import { mkdtempDisposable } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { ApplicationError, isVersionMismatchError } from '../vendor/application-client/src/protocol.js';
-import { configDirectory, loadCredentials, parseAccess, promptConfigure, saveConfig, stateDirectory } from './config.js';
+import { configDirectory, loadCredentials, parseAccess, promptConfigure, saveConfig, stateDirectory, type Credentials } from './config.js';
 import { NotesRuntime } from './runtime.js';
 import { createServer, errorCode } from './tools.js';
 import { APP_VERSION } from './version.js';
@@ -10,6 +13,7 @@ import { APP_VERSION } from './version.js';
 const usage = [
   'mintnotes-mcp configure [--url <url>] [--access read|read-write]',
   'mintnotes-mcp serve [--offline-reads]',
+  'mintnotes-mcp test (alias: --test)',
   'mintnotes-mcp --version'
 ].join('\n');
 
@@ -20,29 +24,32 @@ async function main() {
       url: { type: 'string' },
       access: { type: 'string' },
       'offline-reads': { type: 'boolean' },
+      test: { type: 'boolean' },
       version: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' }
     }
   });
   if (values.help) { console.log(usage); return; }
   if (values.version) { console.log(APP_VERSION); return; }
-  const [command] = positionals;
-  if (positionals.length !== 1 || !['configure', 'serve'].includes(command)) {
-    process.stderr.write(usage + '\n');
-    process.exitCode = 2;
-    return;
-  }
-  const hasSetupFlag = Boolean(values.url || values.access);
-  if ((command === 'serve' && hasSetupFlag)
+  const commands = values.test ? ['test', ...positionals] : positionals;
+  const [command] = commands;
+  const hasSetupFlag = values.url !== undefined || values.access !== undefined;
+  if (commands.length !== 1 || !['configure', 'serve', 'test'].includes(command)
+    || (command !== 'configure' && hasSetupFlag)
     || (command !== 'serve' && values['offline-reads'])) {
     process.stderr.write(usage + '\n');
     process.exitCode = 2;
     return;
   }
 
-  const stateRoot = stateDirectory();
   const cfgDir = configDirectory();
+  if (command === 'test') {
+    const access = await checkConnection(await loadCredentials(cfgDir));
+    console.log(`Connected to Mint Notes (${access}).`);
+    return;
+  }
 
+  const stateRoot = stateDirectory();
   if (command === 'configure') {
     const requestedAccess = values.access !== undefined ? parseAccess(values.access) : undefined;
     const input = await promptConfigure({ url: values.url, access: requestedAccess });
@@ -95,6 +102,21 @@ async function main() {
   const stop = () => { void handle.close().catch(() => { process.exitCode = 1; }); };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+}
+
+async function checkConnection(credentials: Credentials) {
+  await using state = await mkdtempDisposable(join(tmpdir(), 'mintnotes-mcp-test-'));
+  const runtime = new NotesRuntime(state.path, credentials, false);
+  try {
+    return await runtime.access();
+  } catch (error) {
+    if (error instanceof ApplicationError && error.code === 'OFFLINE_WRITE_DISABLED') {
+      throw new ApplicationError('NETWORK_UNAVAILABLE', 'The notes server is unavailable');
+    }
+    throw error;
+  } finally {
+    await runtime.close();
+  }
 }
 
 function errorMessage(code: string, error: unknown): string {
