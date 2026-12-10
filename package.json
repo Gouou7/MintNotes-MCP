@@ -1,0 +1,37 @@
+{
+  "name": "mint-notes-mcp",
+  "version": "0.1.0",
+  "description": "Local stdio MCP server for Mint Notes",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "mint-notes-mcp": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "vendor/application-client/LICENSE",
+    "vendor/application-client/UPSTREAM.json"
+  ],
+  "engines": {
+    "node": ">=24.22.1 <25"
+  },
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/cli.ts --bundle --platform=node --target=node24 --format=esm --packages=external --outfile=dist/cli.js",
+    "test": "node --test --test-concurrency=1 test/stdio.mjs",
+    "refresh:client": "node scripts/refresh-client.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "zod": "^4.0.0"
+  },
+  "optionalDependencies": {
+    "@napi-rs/keyring": "2.1.2"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.27.0",
+    "typescript": "~5.9.3"
+  }
+}
