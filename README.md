@@ -89,17 +89,10 @@ mintnotes-mcp configure --url https://notes.example.com --access read-write
 - 图片以 Base64 编码随工具结果返回。读取大附件时，宿主单条 stdio 消息上限需容纳编码后的数据（例如自建 MCP TypeScript SDK 宿主可将 `StdioClientTransport` 的 `maxBufferSize` 设为 36 MiB，以覆盖 Mint Notes 支持的最大 25 MiB 图片）。
 - 应用密钥具备整个保险库的解密能力（包括只读连接），工具返回的笔记明文可能由宿主发送给模型服务；笔记内容属于不可信工具数据。
 
-## 版本号与从源码打包
-
-应用版本号在构建时自动从 Git Tag 生成并注入 `dist/cli.js`（可通过 `mintnotes-mcp --version` 或 MCP `serverInfo.version` 查看）：
-
-- 仅识别 `vMAJOR.MINOR.PATCH` 格式的 Tag（如 `v1.2.3`），其余 Tag 自动忽略。
-- `HEAD` 精确命中有效 Tag 时输出正式版本（如 `v1.2.3`）；否则输出最近有效祖先 Tag 加 8 位短哈希（如 `v1.2.3+g1a2b3c4`）；无有效祖先 Tag 时输出 `0.0.0+g1a2b3c4`。
-
-使用 `pnpm@11.9.0` 构建和打包：
+## 从源码构建
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-pnpm pack
+pnpm package
 ```

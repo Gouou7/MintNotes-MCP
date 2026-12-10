@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { compareSemverTags, parseSemverTag, resolveGitVersion } from '../scripts/version.mjs';
+import { compareSemverTags, parseSemverTag, resolveGitVersion, toPackageVersion } from '../scripts/version.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cli = process.env.MINTNOTES_TEST_CLI || join(root, 'dist', 'cli.js');
@@ -107,8 +107,24 @@ test('resolves no-tag, invalid-tag, formal release, dev, multi-tag, branch, and 
   assert.equal(resolveGitVersion({ cwd: nonGit, env: { MINTNOTES_MCP_VERSION: 'v2.0.0' } }), 'v2.0.0');
 });
 
-test('injects the Git-derived version into the built CLI binary', async () => {
+test('injects the Git-derived version into the built CLI binary and packaged tarball', async t => {
   const expected = resolveGitVersion({ cwd: root });
+  const expectedPkgVersion = toPackageVersion(expected);
+  assert.equal(toPackageVersion('v0.2.0'), '0.2.0');
+  assert.equal(toPackageVersion('v0.2.0+g1a2b3c4'), '0.2.0+g1a2b3c4');
+  assert.equal(toPackageVersion('0.0.0+g1a2b3c4'), '0.0.0+g1a2b3c4');
+
   const { stdout } = await run(process.execPath, [cli, '--version']);
   assert.equal(stdout.trim(), expected);
+
+  const packDir = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-pack-'));
+  t.after(() => rm(packDir, { recursive: true, force: true }));
+  const beforeManifest = await readFile(join(root, 'package.json'), 'utf8');
+  await run(process.execPath, [join(root, 'scripts', 'pack.mjs'), '--pack-destination', packDir], { cwd: root });
+  assert.equal(await readFile(join(root, 'package.json'), 'utf8'), beforeManifest);
+
+  const tarball = join(packDir, `mintnotes-mcp-${expectedPkgVersion}.tgz`);
+  assert.ok((await stat(tarball)).isFile());
+  const { stdout: packedManifest } = await run('tar', ['-xOf', tarball, 'package/package.json']);
+  assert.equal(JSON.parse(packedManifest).version, expectedPkgVersion);
 });

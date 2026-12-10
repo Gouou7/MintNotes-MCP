@@ -23,6 +23,10 @@ export function compareSemverTags(a, b) {
   return pa.patch - pb.patch;
 }
 
+export function toPackageVersion(version) {
+  return String(version).trim().replace(/^v/, '');
+}
+
 function runGit(cwd, args) {
   return execFileSync('git', args, {
     cwd,

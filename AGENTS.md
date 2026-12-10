@@ -15,6 +15,7 @@ MintNotes-MCP 是 Mint Notes 的本地 stdio MCP 服务（单包 Node.js + TypeS
 - `vendor/application-client/` — 上游 Mint Notes 仓库 `packages/application-client/` 的只读源码快照与 `UPSTREAM.json`（**不要在此直接修改**）
 - `scripts/version.mjs` — 基于原生 Git 命令解析插件版本号（`vMAJOR.MINOR.PATCH` / `+g<8位哈希>`）
 - `scripts/build.mjs` — `esbuild` 打包脚本，负责在构建时注入 `__MINTNOTES_MCP_VERSION__`
+- `scripts/pack.mjs` — 发布打包脚本，执行构建并按 Git Tag 临时写入包内 `package.json` 版本号后调用 `pnpm pack`，结束自动还原工作区
 - `scripts/refresh-client.mjs` — 从上游 Mint Notes 指定 Git 提交同步 `vendor/application-client/`
 - `test/version.mjs` — 版本号生成、无效／多 Tag、分支、CI 浅克隆与构建注入测试
 - `test/stdio.mjs` — stdio MCP 协议、权限上限、文件安全、离线读取与版本不兼容熔断集成测试
@@ -34,7 +35,7 @@ pnpm install --frozen-lockfile                       # 安装依赖
 pnpm build                                           # 类型检查 + 注入 Git 版本并打包 dist/cli.js
 pnpm test                                            # 顺序运行版本测试与 stdio 集成测试
 pnpm refresh:client <MintNotes 仓库路径> <提交 SHA>    # 同步上游 application-client 快照
-pnpm pack                                            # 生成可分发的 .tgz 安装包
+pnpm package                                         # 构建并按 Git Tag 版本生成 .tgz 安装包（不污染 package.json）
 ```
 
 ## 测试与验证要求
