@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -120,11 +120,27 @@ test('injects the Git-derived version into the built CLI binary and packaged tar
   const packDir = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-pack-'));
   t.after(() => rm(packDir, { recursive: true, force: true }));
   const beforeManifest = await readFile(join(root, 'package.json'), 'utf8');
-  await run(process.execPath, [join(root, 'scripts', 'pack.mjs'), '--pack-destination', packDir], { cwd: root });
-  assert.equal(await readFile(join(root, 'package.json'), 'utf8'), beforeManifest);
+  const companionVersion = expectedPkgVersion.includes('+')
+    ? expectedPkgVersion.split('+')[0]
+    : `${expected}+g1a2b3c4`;
+  const versions = [companionVersion, expected];
+  for (const version of versions) {
+    await run(process.execPath, [join(root, 'scripts', 'pack.mjs'), '--pack-destination', packDir], {
+      cwd: root,
+      env: { ...process.env, MINTNOTES_MCP_VERSION: version }
+    });
+    assert.equal(await readFile(join(root, 'package.json'), 'utf8'), beforeManifest);
+  }
 
-  const tarball = join(packDir, `mintnotes-mcp-${expectedPkgVersion}.tgz`);
-  assert.ok((await stat(tarball)).isFile());
-  const { stdout: packedManifest } = await run('tar', ['-xOf', tarball, 'package/package.json']);
-  assert.equal(JSON.parse(packedManifest).version, expectedPkgVersion);
+  await symlink(join(root, 'node_modules'), join(packDir, 'node_modules'), 'junction');
+  for (const version of versions) {
+    const packageVersion = toPackageVersion(version);
+    const tarball = join(packDir, `mintnotes-mcp-${packageVersion}.tgz`);
+    const { stdout: packedManifest } = await run('tar', ['-xOf', tarball, 'package/package.json']);
+    assert.equal(JSON.parse(packedManifest).version, packageVersion);
+    await run('tar', ['-xf', tarball, '-C', packDir, 'package/dist/cli.js']);
+    const { stdout: packedVersion } = await run(process.execPath, [join(packDir, 'package', 'dist', 'cli.js'), '--version']);
+    assert.equal(packedVersion.trim(), version);
+  }
+  assert.equal((await run(process.execPath, [cli, '--version'])).stdout.trim(), expected);
 });
