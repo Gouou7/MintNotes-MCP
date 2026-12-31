@@ -17,6 +17,8 @@ import { build } from 'esbuild';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cli = process.env.MINTNOTES_TEST_CLI || join(root, 'dist', 'cli.js');
 const run = promisify(execFile);
+const readTools = ['get', 'list', 'list_folders', 'preview_folder_trash', 'read_attachment', 'search', 'status'].map(name => 'mint_notes_' + name);
+const writeTools = ['append', 'create', 'create_folder', 'recover', 'restore_folder', 'trash', 'trash_folder', 'update', 'update_folder'].map(name => 'mint_notes_' + name);
 const fixtureModules = await build({
   stdin: { contents: [
     "export { createApplicationCredential, encryptAttachmentBytes, VaultCipher } from './vendor/application-client/src/crypto.ts';",
@@ -131,6 +133,56 @@ async function withHost(env, args, work) {
   finally { await client.close(); }
 }
 
+test('exposes folder tools by permission and resumes previewed trash operations after a host restart', { timeout: 30_000 }, async t => {
+  const { url, viewer, editor, control } = await fixture(t);
+  const stateDir = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-folders-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  const env = { MINTNOTES_URL: url, MINTNOTES_APPLICATION_KEY: editor.key, MINTNOTES_STATE_DIR: stateDir };
+  async function call(client, name, args) {
+    const result = await client.callTool({ name: 'mint_notes_' + name, arguments: args });
+    assert.equal(result.isError, undefined, JSON.stringify(result));
+    return result.structuredContent;
+  }
+
+  const request = await withHost(env, [], async client => {
+    const root = await call(client, 'create_folder', { title: 'Project' });
+    const child = await call(client, 'create_folder', { title: 'Reports', parentId: root.folderId });
+    const edited = await call(client, 'update_folder', { folderId: child.folderId, expectedRevision: child.revision, title: 'Archive' });
+    assert.equal(edited.status, 'committed');
+    await call(client, 'create', { title: 'Meeting', parentId: child.folderId });
+    const preview = await call(client, 'preview_folder_trash', { folderId: root.folderId, action: 'trash' });
+    assert.deepEqual(preview.items.map(item => item.title), ['Meeting', 'Archive', 'Project']);
+    const args = { folderId: root.folderId, previewToken: preview.previewToken, operationId: operationId() };
+    control.failWrites = true;
+    const pending = await call(client, 'trash_folder', args);
+    assert.equal(pending.status, 'pending');
+    assert.equal(pending.completed, 0);
+    return args;
+  });
+
+  control.failWrites = false;
+  await withHost(env, [], async client => {
+    const status = await call(client, 'status', {});
+    assert.equal(status.folderOperations[0].operationId, request.operationId);
+    const trashed = await call(client, 'trash_folder', request);
+    assert.equal(trashed.status, 'committed');
+    assert.equal(trashed.completed, 3);
+    assert.equal((await call(client, 'trash_folder', request)).completed, 3);
+    assert.deepEqual((await call(client, 'list_folders', { state: 'trashed', parentId: null })).items.map(item => item.folderId), [request.folderId]);
+    const preview = await call(client, 'preview_folder_trash', { folderId: request.folderId, action: 'restore' });
+    assert.deepEqual(preview.items.map(item => item.title), ['Project', 'Archive', 'Meeting']);
+    const restored = await call(client, 'restore_folder', { folderId: request.folderId, previewToken: preview.previewToken, operationId: operationId() });
+    assert.equal(restored.status, 'committed');
+    assert.equal(restored.completed, 3);
+  });
+
+  await withHost({ ...env, MINTNOTES_APPLICATION_KEY: viewer.key }, [], async client => {
+    assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), readTools);
+    const result = await call(client, 'list_folders', { parentId: null });
+    assert.deepEqual(result.items.map(item => item.folderId), [request.folderId]);
+  });
+});
+
 test('checks live connectivity with stored and environment credentials', { timeout: 30_000 }, async t => {
   const { url, editor, control } = await fixture(t);
   const directory = await mkdtemp(join(tmpdir(), 'mintnotes-mcp-check-'));
@@ -177,7 +229,6 @@ test('connects over stdio, applies permissions, reads notes and images, and pres
   const env = { MINTNOTES_URL: url, MINTNOTES_APPLICATION_KEY: viewer.key, MINTNOTES_STATE_DIR: stateDir };
   const args = { noteId: note.objectId };
   const call = (client, name, arguments_ = {}) => client.callTool({ name: 'mint_notes_' + name, arguments: arguments_ });
-  const readTools = ['get', 'list', 'read_attachment', 'search', 'status'].map(name => 'mint_notes_' + name);
   const tools = async client => (await client.listTools()).tools.map(item => item.name).sort();
 
   await withHost(env, [], async client => {
@@ -205,7 +256,6 @@ test('connects over stdio, applies permissions, reads notes and images, and pres
   });
   control.offline = false;
   await withHost({ ...env, MINTNOTES_APPLICATION_KEY: editor.key }, [], async client => {
-    const writeTools = ['append', 'create', 'recover', 'trash', 'update'].map(name => 'mint_notes_' + name);
     assert.deepEqual(await tools(client), [...readTools, ...writeTools].sort());
     const append = { ...args, operationId: operationId(), expectedRevision: 1, markdown: '\nAppended once' };
     control.failWrites = true;
@@ -267,8 +317,6 @@ test('stores application-connection credentials safely, enforces local read-only
     assert.equal((await stat(join(configDir, 'application.key'))).mode & 0o777, 0o600);
   }
 
-  const readTools = ['get', 'list', 'read_attachment', 'search', 'status'].map(name => 'mint_notes_' + name);
-  const writeTools = ['append', 'create', 'recover', 'trash', 'update'].map(name => 'mint_notes_' + name);
   const tools = async client => (await client.listTools()).tools.map(item => item.name).sort();
 
   // Local access=read caps a server-side read-write application key to read-only

@@ -9,7 +9,11 @@ const writeToolNames = new Set([
   'mint_notes_update',
   'mint_notes_append',
   'mint_notes_trash',
-  'mint_notes_recover'
+  'mint_notes_recover',
+  'mint_notes_create_folder',
+  'mint_notes_update_folder',
+  'mint_notes_trash_folder',
+  'mint_notes_restore_folder'
 ]);
 
 export class NotesRuntime {

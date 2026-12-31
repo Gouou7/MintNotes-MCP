@@ -78,3 +78,8 @@ mintnotes-mcp test
 | `OFFLINE_WRITE_DISABLED` | 离线状态下不支持新写入。请恢复联网后重试。 |
 | `LOCAL_READ_ONLY` | 本地配置将连接限制为只读，拒绝写入调用。确认是否需要读写权限，调整 `access` / `MINTNOTES_ACCESS` 并重启连接。 |
 | `CONFIG_CHANGED` | 服务启动后配置文件或密钥发生变更。请重启宿主中的 MCP 连接。 |
+| `FOLDER_PREVIEW_CHANGED`、`FOLDER_STATE_CHANGED` | 目录状态、成员或修订号已变。先查询实际进度，再重新预览和确认。 |
+| `FOLDER_PENDING` | 目录中有待同步写入，或存在重叠的文件夹操作。用 `mint_notes_status` 核对并处理原操作。 |
+| `FOLDER_NOT_FOUND`、`FOLDER_CYCLE`、`NAME_CONFLICT` | 核对当前父级、同级名称和修订号。恢复应先处理失效的父链或重名。 |
+| `SYNC_EPOCH_CHANGED` | 服务端已切换同步世代。核对实际目录和已完成项，再重新预览需要的操作。 |
+| `CACHE_VERSION_UNSUPPORTED` | 本地状态目录曾被较新版客户端打开。请使用支持该缓存版本的 MCP，保留原状态目录以续跑待处理操作。 |
