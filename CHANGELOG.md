@@ -2,8 +2,11 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
 ### 新增
 
+- 新增自动打包脚本
 - 新增 `mintnotes-mcp test`（`--test`）连接检查命令
 - 新增 `pnpm package` 安装包打包命令
 
