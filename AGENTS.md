@@ -6,7 +6,7 @@ MintNotes-MCP 是 Mint Notes 的本地 stdio MCP 服务（单包 Node.js + TypeS
 
 ## 仓库结构
 
-- `src/cli.ts` — CLI 入口（`configure`、`serve`、`--version`、`--help`）与 stdio 生命周期管理
+- `src/cli.ts` — CLI 入口（`configure`、`serve`、`test`／`--test`、`--version`、`--help`）与 stdio 生命周期管理
 - `src/config.ts` — 配置目录解析、`config.json` 与 `application.key` 的原子写入及权限校验
 - `src/runtime.ts` — 跨进程 SQLite 锁、热配置变更检测与 `ApplicationClient` 封装
 - `src/tools.ts` — MCP 工具注册、Zod 参数校验与只读／读写工具集裁剪
@@ -62,4 +62,5 @@ pnpm test
   - 严禁重新引入账号主密码登录或模拟浏览器头（`X-WebMD-Browser`）；只允许通过 Mint Notes 网页签发的应用密钥配合 `configure` 或成对环境变量接入。
   - Unix 环境下读取 `application.key` 必须保持 `open(O_RDONLY | O_NOFOLLOW)` 后通过句柄 `stat()` 校验普通文件与 `0600` 权限，防止 TOCTOU 与符号链接绕过；`config.json` 同样以 `0600` 原子写入。
 - **stdio 初始化与版本熔断时序**：`src/cli.ts` 中必须先挂载 `StdioServerTransport`，再在 `serveStdio` 的初始化回调中调用 `runtime.access()`。这样当宿主直接关闭 `stdin`（EOF）时进程可零请求以退出码 `0` 退出；若在初始化阶段命中 `isVersionMismatchError`，须向 `stderr` 输出升级提示、设 `process.exitCode = 1` 并在微任务中调用 `handle.close()` 主动断开连接，避免进程挂起。
+- **连接检查不碰本地缓存**：`test`／`--test` 使用临时目录在线校验授权与协议兼容性，不读取也不写入本地离线缓存。
 - **错误输出脱敏**：向外暴露给 MCP 宿主与 `stderr` 的错误必须经 `errorCode()` 收敛为固定错误码，不得打印原始异常堆栈、HTTP 响应体、笔记正文或应用密钥。
