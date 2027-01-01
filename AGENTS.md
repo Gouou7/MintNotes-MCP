@@ -64,3 +64,4 @@ pnpm test
 - **stdio 初始化与版本熔断时序**：`src/cli.ts` 中必须先挂载 `StdioServerTransport`，再在 `serveStdio` 的初始化回调中调用 `runtime.access()`。这样当宿主直接关闭 `stdin`（EOF）时进程可零请求以退出码 `0` 退出；若在初始化阶段命中 `isVersionMismatchError`，须向 `stderr` 输出升级提示、设 `process.exitCode = 1` 并在微任务中调用 `handle.close()` 主动断开连接，避免进程挂起。
 - **连接检查不碰本地缓存**：`test`／`--test` 使用临时目录在线校验授权与协议兼容性，不读取也不写入本地离线缓存。
 - **错误输出脱敏**：向外暴露给 MCP 宿主与 `stderr` 的错误必须经 `errorCode()` 收敛为固定错误码，不得打印原始异常堆栈、HTTP 响应体、笔记正文或应用密钥。
+- **中英文文档同步**：新增、修改或删除 `README.md` 或 `docs/` 下的文档时，必须同步更新对应的中英文两个版本（`README.md` / `README.en.md`、`docs/**/*.md` / `docs/**/*.en.md`），保持结构、事实、命令、相对链接与锚点语义一致。`AGENTS.md` 与 `CHANGELOG.md` 仅维护中文版本。

@@ -1,6 +1,6 @@
 # 可用工具与调用说明
 
-[返回项目说明](../README.md) · [配置与运行指南](configuration.md) · [常见问题与排障](troubleshooting.md)
+[返回项目说明](../README.md) · [配置与运行指南](configuration.md) · [常见问题与排障](troubleshooting.md) | [English](tools.en.md)
 
 本文列出 `mintnotes-mcp` 注册的 MCP 工具、参数约束、修订号与幂等写入语义，以及附件读取和数据安全注意事项。
 

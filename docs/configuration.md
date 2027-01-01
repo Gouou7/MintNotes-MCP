@@ -1,12 +1,13 @@
 # 配置与运行指南
 
-[返回项目说明](../README.md) · [可用工具与调用说明](tools.md) · [常见问题与排障](troubleshooting.md)
+[返回项目说明](../README.md) · [可用工具与调用说明](tools.md) · [常见问题与排障](troubleshooting.md) | [English](configuration.en.md)
 
-本文说明 `mintnotes-mcp` 的 CLI 命令、配置与状态目录布局、配置文件与环境变量模式、离线读取、密钥轮换以及从源码构建安装包的方式。
+本文说明 `mintnotes-mcp` 的 CLI 命令、Agent 宿主配置、配置与状态目录布局、配置文件与环境变量模式、离线读取、密钥轮换以及从源码构建安装包的方式。
 
 ## 目录
 
 - [CLI 命令](#cli-命令)
+- [Agent 宿主配置](#agent-宿主配置)
 - [目录与文件布局](#目录与文件布局)
 - [配置文件与权限上限](#配置文件与权限上限)
 - [环境变量模式](#环境变量模式)
@@ -28,6 +29,31 @@
 
 > [!NOTE]
 > 从 `v0.2.0` 标签构建的 CLI 尚未包含 `test` 子命令。可执行 `mintnotes-mcp --help` 确认当前安装是否支持，需要时安装较新的构建。
+
+---
+
+## Agent 宿主配置
+
+在支持 `mcpServers` 的宿主中添加标准配置并重启 MCP 连接：
+
+```json
+{
+  "mcpServers": {
+    "mint-notes": {
+      "command": "mintnotes-mcp",
+      "args": ["serve"]
+    }
+  }
+}
+```
+
+常见调整方式：
+
+- **启用离线读取**：在 `args` 中追加 `"--offline-reads"`，例如 `["serve", "--offline-reads"]`。
+- **使用环境变量模式**：在宿主配置中通过 `env` 注入 `MINTNOTES_URL` 与 `MINTNOTES_APPLICATION_KEY`（以及可选的 `MINTNOTES_ACCESS`、`MINTNOTES_CONFIG_DIR`、`MINTNOTES_STATE_DIR`），详见[环境变量模式](#环境变量模式)。
+- **宿主未继承 npm 全局 `PATH`**：部分宿主（含部分无法直接运行 npm shim 的 Windows 宿主）需要将 `command` 设为 Node.js 绝对路径，`args` 依次填入 `npm root -g` 下 `mintnotes-mcp/dist/cli.js` 的绝对路径和 `"serve"`，详见[常见问题与排障](troubleshooting.md#找不到-mintnotes-mcp-或宿主无法启动全局命令)。
+
+修改配置文件、密钥或权限上限后，需重启宿主中的 MCP 连接以使变更生效。
 
 ---
 
@@ -126,6 +152,6 @@ pnpm package
 
 `pnpm package` 会自动执行构建并在当前目录生成 `.tgz` 安装包，生成后按[安装步骤](../README.md#1-安装-cli)全局安装：
 
-- 稳定标签 `v0.2.0` 对应 `mintnotes-mcp-0.2.0.tgz`。
-- 带提交后缀的开发构建对应诸如 `mintnotes-mcp-0.2.0+g1a2b3c4.tgz` 的文件。
+- 稳定标签 `v0.3.0` 对应 `mintnotes-mcp-0.3.0.tgz`。
+- 带提交后缀的开发构建对应诸如 `mintnotes-mcp-0.3.0+g1a2b3c4.tgz` 的文件。
 - 包内版本同样保留后缀，`mintnotes-mcp --version` 会输出完整构建版本。

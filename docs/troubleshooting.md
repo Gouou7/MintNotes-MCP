@@ -1,6 +1,6 @@
 # 常见问题与排障
 
-[返回项目说明](../README.md) · [配置与运行指南](configuration.md) · [可用工具与调用说明](tools.md)
+[返回项目说明](../README.md) · [配置与运行指南](configuration.md) · [可用工具与调用说明](tools.md) | [English](troubleshooting.en.md)
 
 本文提供 `mintnotes-mcp` 的基础排查流程、常见使用问题与完整错误码对照表。
 
